@@ -65,7 +65,7 @@
 <div class="job-detail">
         <div class="detail-header">
             <div>
-                <h2 class="detail-title"><?= escape($job['title']) ?></h2>
+                <h1 class="detail-title"><?= escape(isset($seo_h1) ? $seo_h1 : $job['title']) ?></h1>
                 <div class="detail-company"><?= escape($job['company']) ?></div>
             </div>
             <!-- Share Button -->
@@ -89,6 +89,17 @@
             <div><strong>Salary:</strong> <?= escape($job['salary']) ?></div>
             <div><strong>Type:</strong> <?= escape($job['job_type']) ?></div>
             <div><strong>Industry:</strong> <?= escape($job['industry']) ?></div>
+            <?php if (!empty($job['last_date']) && strtotime($job['last_date']) !== false): ?>
+                <div>
+                    <strong>Last date to apply:</strong>
+                    <time datetime="<?= date('Y-m-d', strtotime($job['last_date'])) ?>">
+                        <?= date('d M Y', strtotime($job['last_date'])) ?>
+                    </time>
+                    <?php if (!empty($job_expired)): ?>
+                        <span class="text-danger">(Closed)</span>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="detail-section mb-3">

@@ -1410,6 +1410,14 @@
 
 
 
+        // "2026-12-17" -> "17 Dec 2026" (parsed by hand so the timezone cannot shift the day)
+        function formatLastDate(d) {
+            const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (!m) return '';
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            return parseInt(m[3], 10) + ' ' + months[parseInt(m[2], 10) - 1] + ' ' + m[1];
+        }
+
         /* ---------- showJobDetails (keeps your markup; kept same as original) ---------- */
 
         // Copy the job-search link (opens this layout with the job selected) to the clipboard (button text changes to "Copied!")
@@ -1662,6 +1670,8 @@
         <div class="info-item"><i class="fas fa-clock"></i><span>${job.job_type || ''}</span></div>
 
         <div class="info-item"><i class="fas fa-building"></i><span>${job.industry || ''}</span></div>
+
+        ${job.last_date && /^\d{4}-\d{2}-\d{2}/.test(job.last_date) ? `<div class="info-item"><i class="fas fa-calendar-alt"></i><span>Last date: ${formatLastDate(job.last_date)}</span></div>` : ''}
 
     </div>
 
