@@ -59,13 +59,7 @@ class Job extends CI_Controller {
         $role = trim((string) $job['title']);
         $emp  = trim((string) $job['company']);
         $loc  = trim((string) ($job['location'] ?? ''));
-        // City = second-to-last comma part once a trailing country is removed
-        // ("Near Forest Office, Koderma, Jharkhand, India" -> Koderma); a single part is used as is.
-        $loc_parts = array_values(array_filter(array_map('trim', explode(',', $loc)), 'strlen'));
-        if (count($loc_parts) > 1 && preg_match('/^(india|uae|united arab emirates)$/i', end($loc_parts))) {
-            array_pop($loc_parts);
-        }
-        $city = count($loc_parts) >= 2 ? $loc_parts[count($loc_parts) - 2] : (isset($loc_parts[0]) ? $loc_parts[0] : '');
+        $city = job_city($loc);
         $at_place = ($city !== '') ? ', ' . $city : '';
 
         $ts_posted = (!empty($job['created_at']) && strtotime($job['created_at']) !== false)
@@ -73,41 +67,11 @@ class Job extends CI_Controller {
         $ts_last = (!empty($job['last_date']) && strtotime($job['last_date']) !== false)
             ? strtotime($job['last_date']) : null;
 
-        // Expired job (last_date before today): page stays live and indexable (HTTP 200)
-        $data['job_expired'] = ($ts_last !== null && date('Y-m-d', $ts_last) < date('Y-m-d'));
+        // Expired job: page stays live and indexable (HTTP 200)
+        $data['job_expired'] = job_is_expired($job);
 
         // Closing date for the JobPosting schema; if the employer gave none, assume 60 days after posting
         $data['valid_through'] = date('Y-m-d', $ts_last !== null ? $ts_last : strtotime('+60 days', $ts_posted)) . 'T23:59:59+05:30';
-
-        // ---- <title> : <= 60 chars. "[Role] Vacancy at [Employer], [City] – [Mon YYYY]" ----
-        if ($data['job_expired']) {
-            $title_opts = [
-                $role . ' at ' . $emp . $at_place . ' (Closed)',
-                $role . ' at ' . $emp . ' (Closed)',
-            ];
-        } else {
-            $title_opts = [
-                $role . ' Vacancy at ' . $emp . $at_place . ' – ' . date('M Y', $ts_posted),
-                $role . ' Vacancy at ' . $emp . $at_place,
-                $role . ' Vacancy at ' . $emp,
-                $role . ' at ' . $emp,
-                // Employer name too long: use the city instead of cutting the name mid-word
-                ($city !== '' ? $role . ' Vacancy in ' . $city . ' – ' . date('M Y', $ts_posted) : $role . ' Vacancy – ' . date('M Y', $ts_posted)),
-                ($city !== '' ? $role . ' Vacancy in ' . $city : $role . ' Vacancy'),
-            ];
-        }
-        if ($data['job_expired']) {
-            $title_opts[] = ($city !== '' ? $role . ' in ' . $city : $role) . ' (Closed)';
-        }
-        $title_opts[] = $role;
-        $seo_title = null;
-        foreach ($title_opts as $opt) {
-            if ($mb_len($opt) <= 60) { $seo_title = $opt; break; }
-        }
-        if ($seo_title === null) {
-            // Last resort: cut the role at a word boundary
-            $seo_title = preg_replace('/\s+\S*$/u', '', $mb_cut($role, 59)) . '…';
-        }
 
         // ---- meta description : 120-158 chars ----
         if ($data['job_expired']) {
@@ -139,7 +103,7 @@ class Job extends CI_Controller {
         }
 
         $data['seo'] = (object) [
-            'title'       => $seo_title,
+            'title'       => job_page_title($job),
             'description' => $desc,
             'keywords'    => strtolower($role . ', ' . $emp . ', jobs'
                              . (!empty($job['industry']) ? ', ' . $job['industry'] . ' jobs' : '')),
@@ -158,9 +122,32 @@ class Job extends CI_Controller {
         $data['captcha_image'] = $this->generate_captcha();
         $data['menu']          = $this->Menu_model->get_menu();
 
+        // ---------- Three-panel layout: job list | this job | featured companies ----------
+        $this->load->model('Jobsearch_model');
+        $jobs = $this->Jobsearch_model->get_jobs();
+
+        // Closed jobs are hidden from the list, so add the requested one back at the top
+        if (!in_array((int) $job['id'], array_map('intval', array_column($jobs, 'id')), true)) {
+            array_unshift($jobs, $this->Jobsearch_model->get_listing_job($job['id']));
+        }
+        foreach ($jobs as &$row) {
+            $row['seo_title']  = job_page_title($row);
+            $row['is_expired'] = job_is_expired($row);
+            if ((int) $row['id'] === (int) $job['id']) {
+                $row['heading'] = $data['seo_h1'];
+            }
+        }
+        unset($row);
+
+        $data['jobs']               = $jobs;
+        $data['selected_job_id']    = (int) $job['id'];
+        $data['selected_job']       = $job; // the view's list loop reuses $job
+        $data['featured_companies'] = $this->Jobsearch_model->get_featured_companies(50);
+        $data['companies']          = $this->Jobsearch_model->get_companies();
+
         $user_id = $this->session->userdata('user_id');
         $this->load->view(!empty($user_id) ? 'includes/login_header' : 'includes/header', $data);
-        $this->load->view('job_detail_view', $data);
+        $this->load->view('job_search', $data);
         $this->load->view('includes/footer', $data);
     }
 }

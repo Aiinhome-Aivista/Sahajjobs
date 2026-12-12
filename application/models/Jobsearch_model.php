@@ -93,6 +93,18 @@ class Jobsearch_model extends CI_Model
     }
 
 
+    // One job in the same shape as get_jobs(), without the expiry filter
+    public function get_listing_job($id)
+    {
+        return $this->db
+            ->select('posted_jobs.*, employer_register.websiteUrl, employer_register.linkedInUrl, employer_register.fbUrl')
+            ->from('posted_jobs')
+            ->join('employer_register', 'employer_register.id = posted_jobs.employer_id', 'left')
+            ->where('posted_jobs.id', (int) $id)
+            ->get()
+            ->row_array();
+    }
+
     public function get_job_by_id($id)
     {
         return $this->db->get_where('posted_jobs', ['id' => $id])->row_array();

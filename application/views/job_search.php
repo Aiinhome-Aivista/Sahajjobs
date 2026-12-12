@@ -842,7 +842,12 @@
 
     <div class="search-results-container">
 
-        <h1 class="fw-bold text-center mb-4 neon-text">Active Jobs</h1>
+        <?php $selected_id = isset($selected_job_id) ? (int) $selected_job_id : 0; ?>
+        <?php if ($selected_id): // the job title is the page's h1 ?>
+            <div class="h1 fw-bold text-center mb-4 neon-text">Active Jobs</div>
+        <?php else: ?>
+            <h1 class="fw-bold text-center mb-4 neon-text">Active Jobs</h1>
+        <?php endif; ?>
 
        <!-- Top bar: back + search -->
         <div class="top-search-row">
@@ -1089,7 +1094,7 @@
 
                 <?php foreach ($jobs as $index => $job): ?>
 
-                    <div class="job-card <?= $index === 0 ? 'active' : '' ?>" data-job-id="<?= $job['id'] ?>">
+                    <div class="job-card <?= ($selected_id ? (int) $job['id'] === $selected_id : $index === 0) ? 'active' : '' ?>" data-job-id="<?= $job['id'] ?>">
 
                         <div class="job-title"><?= htmlspecialchars($job['title']) ?></div>
 
@@ -1126,9 +1131,17 @@
 
 
             <div class="job-detail" id="job-detail-panel">
-
-                <!-- Job details loaded dynamically -->
-
+                <?php if ($selected_id): // in the HTML for search engines; showJobDetails() redraws it ?>
+                    <h1 class="detail-title"><?= escape($seo_h1) ?></h1>
+                    <div class="detail-company"><?= escape($selected_job['company']) ?></div>
+                    <p><?= escape($selected_job['location']) ?> | <?= escape($selected_job['experience']) ?> | <?= escape($selected_job['salary']) ?></p>
+                    <h3 class="section-title">Job Description</h3>
+                    <div class="job-description"><?= format_description_html($selected_job['description']) ?></div>
+                    <?php if (!empty($selected_job['requirements'])): ?>
+                        <h3 class="section-title">Requirements</h3>
+                        <div class="job-description"><?= format_description_html($selected_job['requirements']) ?></div>
+                    <?php endif; ?>
+                <?php endif; ?>
             </div>
 
 
@@ -1191,6 +1204,20 @@
         const jobData = <?= json_encode($jobs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 
 
+
+        /* ---------- selected job (/job/view/<id>) ---------- */
+
+        const selectedJobId = <?= $selected_id ?: 'null' ?>;
+        const jobViewBase = "<?= base_url('job/view/'); ?>";
+        let pageReady = false;
+
+        // Show the job's own address and title, so copying, bookmarking or reloading gives its SEO page
+        function syncAddress(jobId) {
+            const job = jobData.find(j => j.id == jobId);
+            if (!job) return;
+            history.replaceState(null, '', jobViewBase + job.id);
+            if (job.seo_title) document.title = job.seo_title;
+        }
 
         /* ---------- filter state ---------- */
 
@@ -1420,9 +1447,9 @@
 
         /* ---------- showJobDetails (keeps your markup; kept same as original) ---------- */
 
-        // Copy the job-search link (opens this layout with the job selected) to the clipboard (button text changes to "Copied!")
+        // Copy the job's own link to the clipboard (button text changes to "Copied!")
         function copyJobLink(jobId, btn) {
-            const url = "<?= base_url('job_search'); ?>?job_id=" + encodeURIComponent(jobId);
+            const url = jobViewBase + encodeURIComponent(jobId);
             const done = function () {
                 if (!btn) return;
                 const old = btn.innerHTML;
@@ -1619,17 +1646,19 @@
             }
 
 
+            const isMain = job.id == selectedJobId && !!job.heading;
+
             detailPanel.innerHTML = `
 
     <div class="detail-header">
 
         <div>
 
-            <h2 class="detail-title">
+            <${isMain ? 'h1' : 'h2'} class="detail-title">
                 <a href="<?= base_url('job/view/'); ?>${job.id}" target="_blank" rel="noopener" style="color:inherit; text-decoration:none;">
-                    ${job.title}
+                    ${isMain ? escapeHtml(job.heading) : job.title}
                 </a>
-            </h2>
+            </${isMain ? 'h1' : 'h2'}>
 
             <div class="detail-company">${job.company}</div>
 
@@ -1647,11 +1676,11 @@
                 <i class="fa-solid fa-link"></i> Copy link
             </button>
 
-            <button class="apply-btn" style="background-color: #FFF44F; color: black;" onclick="window.location.href='<?= base_url('?showLogin=true'); ?>'">
+            ${job.is_expired ? '<span class="text-danger fw-bold">Closed</span>' : `<button class="apply-btn" style="background-color: #FFF44F; color: black;" onclick="window.location.href='<?= base_url('?showLogin=true'); ?>'">
 
                 Apply Now
 
-            </button>
+            </button>`}
 
         </div>
 
@@ -1733,9 +1762,12 @@
 
 
 
-    <button class="apply-btn" style="background-color: #FFF44F; color: black; width: 100%;" onclick="window.location.href='<?= base_url('register'); ?>'">Apply for this job</button>
+    ${job.is_expired ? '<p class="text-danger">This job is closed and no longer accepts applications.</p>' : `<button class="apply-btn" style="background-color: #FFF44F; color: black; width: 100%;" onclick="window.location.href='<?= base_url('register'); ?>'">Apply for this job</button>`}
 
   `;
+
+            // On a job page, filtering can switch the job shown: keep the address in step
+            if (selectedJobId && pageReady) syncAddress(job.id);
 
         }
 
@@ -2001,7 +2033,21 @@
 
             // initial detail panel
 
-            if (jobData.length > 0) showJobDetails(jobData[0].id);
+            if (jobData.length > 0) showJobDetails(selectedJobId || jobData[0].id);
+
+            const jobsList = document.querySelector('.jobs-list');
+
+            jobsList.addEventListener('click', e => {
+                const card = e.target.closest('.job-card');
+                if (card) syncAddress(card.getAttribute('data-job-id'));
+            });
+
+            // Scroll only the list, so the selected card is visible
+            const selectedCard = selectedJobId && jobsList.querySelector(`.job-card[data-job-id="${selectedJobId}"]`);
+            if (selectedCard) {
+                jobsList.scrollTop += selectedCard.getBoundingClientRect().top - jobsList.getBoundingClientRect().top
+                    - (jobsList.clientHeight - selectedCard.offsetHeight) / 2;
+            }
 
 
 
@@ -2072,7 +2118,7 @@
 
                         if (raw === '') params.delete('industry'); else params.set('industry', raw);
 
-                        window.location.href = window.location.pathname + '?' + params.toString();
+                        window.location.href = "<?= base_url('job_search'); ?>?" + params.toString();
                     } else {
 
                         // simple string filters (workMode, company, jobType, location, industry)
@@ -2227,66 +2273,14 @@
 
             }
 
+            pageReady = true;
+
 
 
         });
 
     </script>
 
-    <script>
-        (function () {
-            const urlParams = new URLSearchParams(window.location.search);
-            const jobIdParam = urlParams.get('job_id');
-            if (!jobIdParam) return;
-
-            // Ensure filters applied so job cards are visible/hide correctly
-            filterJobs();
-
-            // Small delay to let filterJobs() update DOM/display states
-            setTimeout(() => {
-                const card = document.querySelector(`.job-card[data-job-id="${jobIdParam}"]`);
-                const listContainer = document.querySelector('.jobs-list'); // your job list container
-
-                if (card) {
-                    // mark the card active & show details (no scrolling of details panel)
-                    document.querySelectorAll('.job-card').forEach(c => c.classList.remove('active'));
-                    card.classList.add('active');
-
-                    showJobDetails(jobIdParam);
-
-                    // Scroll ONLY the job list container so the active card is nicely visible/centered
-                    if (listContainer) {
-                        // card and container rects
-                        const cardRect = card.getBoundingClientRect();
-                        const containerRect = listContainer.getBoundingClientRect();
-
-                        // compute vertical center offset: position card in the vertical center of container
-                        const cardCenterInContainer = (cardRect.top + cardRect.bottom) / 2 - containerRect.top;
-
-                        // compute new scrollTop
-                        const targetScrollTop = listContainer.scrollTop + cardCenterInContainer - (listContainer.clientHeight / 2);
-
-                        // clamp value between 0 and scrollHeight
-                        const clamped = Math.max(0, Math.min(targetScrollTop, listContainer.scrollHeight - listContainer.clientHeight));
-
-                        // animate scroll
-                        listContainer.scrollTo({
-                            top: clamped,
-                            behavior: 'smooth'
-                        });
-                    }
-                } else {
-                    // Not found in DOM (maybe not loaded / paginated / filtered out)
-                    console.warn('Job id not found in job list:', jobIdParam);
-
-                    // still show details if you want (keeps details panel behavior unchanged)
-                    showJobDetails(jobIdParam);
-
-                    // Do NOT scroll job-detail panel per your request.
-                }
-            }, 80); // small timeout; increase to 200ms if DOM updates are slower on your app
-        })();
-    </script>
 
 
 

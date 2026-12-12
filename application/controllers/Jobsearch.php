@@ -11,11 +11,21 @@ class Jobsearch extends CI_Controller
         $this->load->model('Menu_model');
         $this->load->library('session');
         $this->load->helper('url');
+        $this->load->helper('job');
         $this->load->model('admin/Seo_model');
     }
 
     public function index()
     {
+        // A single job has one address: /job/view/<id> (same layout, with its own SEO)
+        $job_id = $this->input->get('job_id');
+        if (is_string($job_id) && ctype_digit($job_id)) {
+            $params = $this->input->get();
+            unset($params['job_id']);
+            $query = $params ? '?' . http_build_query($params) : '';
+            redirect(base_url('job/view/' . (int) $job_id) . $query, 'location', 301);
+        }
+
         $data['menu'] = $this->Menu_model->get_menu();
 
         // Collect all possible filters from GET params
@@ -32,6 +42,10 @@ class Jobsearch extends CI_Controller
 
         // Pass filters to model
         $data['jobs'] = $this->Jobsearch_model->get_jobs($filters);
+        foreach ($data['jobs'] as &$row) {
+            $row['seo_title'] = job_page_title($row);
+        }
+        unset($row);
         $data['featured_companies'] = $this->Jobsearch_model->get_featured_companies(50);
         $data['companies'] = $this->Jobsearch_model->get_companies();
         
